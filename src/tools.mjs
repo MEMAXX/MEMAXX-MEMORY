@@ -555,6 +555,27 @@ export function getProjectHash(args) {
 }
 
 /**
+ * Derive a human-readable project name for the projects table.
+ * Priority: explicit project_root basename > repo name from git_remote > "default".
+ *
+ * Without this, a caller that passes no project context would have the name
+ * default to the server's own working directory basename — which is "app"
+ * when running in Docker (WORKDIR /app), leaking the container mount point and
+ * collapsing every unscoped project into a bucket misleadingly named "app".
+ */
+export function deriveProjectName(args) {
+  if (args?.project_root) {
+    const base = args.project_root.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop();
+    if (base) return base;
+  }
+  if (args?.git_remote && typeof args.git_remote === "string" && args.git_remote.trim().length > 0) {
+    const repo = args.git_remote.trim().replace(/\.git$/i, "").replace(/[/]+$/, "").split(/[/:]/).pop();
+    if (repo) return repo;
+  }
+  return "default";
+}
+
+/**
  * Handle a tool call. Returns the MCP result content.
  */
 export async function handleToolCall(name, args) {
@@ -605,8 +626,7 @@ async function handleInit(args, ph) {
 
   // Register/update project name
   try {
-    const projectRoot = args?.project_root || process.cwd();
-    const defaultName = projectRoot.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || "unnamed";
+    const defaultName = deriveProjectName(args);
     const gitRemote = args?.git_remote || null;
     await query(
       `INSERT INTO projects (project_hash, name, git_remote)
